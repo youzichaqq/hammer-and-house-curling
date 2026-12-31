@@ -36,6 +36,14 @@ function buildPosition(match) {
   place(match, 0, SHEET.teeX + 86, SHEET.centerY + 40, 0.8);
   // A swept path from the last delivery, still polished on the ice.
   match.brushTrail = [sweptPath(SHEET.hogX + 60, SHEET.centerY + 96, SHEET.teeX - 70, SHEET.centerY + 62)];
+  // Worn tracks from the stones already delivered this end.
+  match.stoneTracks = [
+    sweptPath(SHEET.releaseX, SHEET.centerY, SHEET.hogX + 118, SHEET.centerY - 8),
+    sweptPath(SHEET.releaseX, SHEET.centerY, SHEET.hogX + 150, SHEET.centerY + 78),
+    sweptPath(SHEET.releaseX, SHEET.centerY, SHEET.teeX + 18, SHEET.centerY + 22),
+    sweptPath(SHEET.releaseX, SHEET.centerY, SHEET.teeX - 30, SHEET.centerY + 48),
+  ];
+  match.particles = [];
   match.message = '';
   match.messageUntil = 0;
 }

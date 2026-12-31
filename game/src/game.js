@@ -44,6 +44,9 @@ export class CurlingMatch {
     this.activeStone = null;
     this.sweeping = false;
     this.brushTrail = []; // swept paths, drawn as polished streaks on the ice
+    this.stoneTracks = []; // every delivered stone's path, drawn as worn ice
+    this.trackForStone = [];
+    this.particles = []; // ice spray from collisions and sweeping
     this.lastShotLabel = '';
     this.endResult = null;
     this.phase = this.turn === 0 ? PHASE.AIM : PHASE.AI_THINK;
@@ -72,7 +75,8 @@ export class CurlingMatch {
     this.deliver(0, this.aimDeg, speed, this.curlDir, 'Your shot');
   }
 
-  deliver(team, aimDeg, speed, curlDir, label) {
+  deliver(team, aimDeg, speed, curlDir, label, kind = '') {
+    this.activeShotKind = kind;
     // Snapshot for the five-rock rule before anything moves.
     this.snapshot = cloneStones(this.stones);
     this.guardsBefore = this.stones
@@ -92,6 +96,7 @@ export class CurlingMatch {
     this.sweeping = false;
     this.phase = PHASE.SLIDING;
     this.trailForStone = [];
+    this.trackForStone = [{ x: stone.x, y: stone.y }];
   }
 
   /** Predicted path and stopping point for the player's current aim. */
@@ -111,6 +116,15 @@ export class CurlingMatch {
   }
 
   update(dt) {
+    // Ice-spray particles live in every phase so collisions settle visually.
+    for (const p of this.particles) {
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.92;
+      p.vy *= 0.92;
+    }
+    this.particles = this.particles.filter((p) => p.life > 0);
     if (this.phase === PHASE.AI_THINK) {
       this.aiTimer -= dt;
       if (this.aiTimer <= 0) {
@@ -121,23 +135,57 @@ export class CurlingMatch {
           endsTotal: this.endsTotal,
           scoreDiff: this.scores[1] - this.scores[0],
         });
-        this.deliver(1, shot.aimDeg, shot.speed, shot.curlDir, `Rival: ${shot.label}`);
+        this.deliver(1, shot.aimDeg, shot.speed, shot.curlDir, `Rival: ${shot.label}`, shot.kind);
         this.say(`Rival plays: ${shot.label}`, 2.2);
       }
       return;
     }
     if (this.phase !== PHASE.SLIDING) return;
 
-    // The rival sweeps its own stone when the shot needs the extra run.
+    // The rival sweeps only shots that want extra run (takeouts, hits,
+    // peels, raises). Its shot search simulates draws and guards unswept,
+    // so sweeping those would carry them straight through the house.
     if (this.activeStone && this.activeStone.team === 1 && this.activeStone.moving) {
       const speed = Math.hypot(this.activeStone.vx, this.activeStone.vy);
-      this.sweeping = speed > 90 && speed < 300 && Math.random() < this.difficulty.sweepSkill;
+      const wantsRun = ['takeout', 'hit', 'raise'].includes(this.activeShotKind);
+      this.sweeping = wantsRun && speed > 90 && speed < 340
+        && Math.random() < this.difficulty.sweepSkill;
     }
 
     const sweepingId = this.sweeping && this.activeStone ? this.activeStone.id : -1;
     const events = stepStones(this.stones, dt, sweepingId);
     this.events.push(...events);
+    for (const e of events) {
+      if (e.type !== 'clack') continue;
+      const n = 6 + Math.round(e.strength * 14);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const v = 24 + Math.random() * 90 * (0.4 + e.strength);
+        this.particles.push({
+          x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+          life: 0.35 + Math.random() * 0.4, r: 1 + Math.random() * 2.2,
+        });
+      }
+    }
     applySheetBounds(this.stones);
+
+    // Record the delivered stone's path so the ice shows where stones ran.
+    if (this.activeStone && this.trackForStone.length > 0) {
+      const last = this.trackForStone[this.trackForStone.length - 1];
+      if (Math.hypot(this.activeStone.x - last.x, this.activeStone.y - last.y) > 7) {
+        this.trackForStone.push({ x: this.activeStone.x, y: this.activeStone.y });
+      }
+    }
+    // Frost spray kicked up by the brushes.
+    if (this.sweeping && this.activeStone && this.activeStone.moving && Math.random() < 0.55) {
+      const s = this.activeStone;
+      this.particles.push({
+        x: s.x + 26 + Math.random() * 14,
+        y: s.y + (Math.random() < 0.5 ? -24 : 24) + (Math.random() * 10 - 5),
+        vx: 30 + Math.random() * 60, vy: (Math.random() * 2 - 1) * 46,
+        life: 0.3 + Math.random() * 0.35, r: 0.8 + Math.random() * 1.8,
+      });
+    }
 
     if (this.sweeping && this.activeStone && this.activeStone.moving) {
       this.trailForStone.push({ x: this.activeStone.x, y: this.activeStone.y, a: 0.55 });
@@ -153,6 +201,10 @@ export class CurlingMatch {
       this.brushTrail.push(this.trailForStone);
     }
     this.trailForStone = [];
+    if (this.trackForStone && this.trackForStone.length > 2) {
+      this.stoneTracks.push(this.trackForStone);
+    }
+    this.trackForStone = [];
     this.sweeping = false;
 
     // Hog-line rule: a stone that stops short without touching another is out.
